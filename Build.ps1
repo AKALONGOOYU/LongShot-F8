@@ -4,8 +4,8 @@ Set-Location -LiteralPath $PSScriptRoot
 $compiler = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (!(Test-Path -LiteralPath $compiler)) { throw 'Windows x64 and .NET Framework 4.8 are required.' }
 New-Item -ItemType Directory -Force bin | Out-Null
-$common = @('/nologo','/platform:x64','/unsafe','/optimize+','/codepage:65001','/warnaserror+')
-$source = @('LongShot.cs','Joiner.cs','Overlay.cs')
+$common = @('/nologo','/resource:Logo.png','/platform:x64','/unsafe','/optimize+','/codepage:65001','/warnaserror+')
+$source = @('LongShot.cs','Joiner.cs','Overlay.cs','Preferences.cs')
 & $compiler @common /target:winexe /win32icon:Scroll.ico /out:bin\LongShot.exe @source
 if ($LASTEXITCODE) { throw 'Application build failed' }
 if ($Test -or $DesktopTest) {

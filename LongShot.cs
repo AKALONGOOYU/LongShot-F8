@@ -9,8 +9,8 @@ using System.Collections.Generic;
 
 using Timer=System.Windows.Forms.Timer;
 [assembly:System.Reflection.AssemblyTitle("LongShot F8")]
-[assembly:System.Reflection.AssemblyInformationalVersion("3.3.0-beta.1")]
-[assembly:System.Reflection.AssemblyVersion("3.3.0.0")]
+[assembly:System.Reflection.AssemblyInformationalVersion("4.0.0-beta.1")]
+[assembly:System.Reflection.AssemblyVersion("4.0.0.0")]
 
 static class Native {
     [DllImport("user32.dll")]public static extern bool RegisterHotKey(IntPtr h,int id,int mod,int vk);
@@ -38,8 +38,10 @@ static class Native {
 }
 
 class Shot:Form {
-    static string Home=Application.StartupPath;
-    static string AutoFile {get{return Path.Combine(Home,"keep-png.setting");}}
+    static string T(string zh,string en){return Preferences.L(zh,en);}
+    static string KeyName {get{return Preferences.Shortcut;}}
+    static string Pictures {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),T("长截图","LongShot F8"));}}
+    bool editing;
     readonly NotifyIcon icon=new NotifyIcon();
     readonly Timer tick=new Timer{Interval=17};
     readonly List<Strip> bars=new List<Strip>();
@@ -65,38 +67,63 @@ class Shot:Form {
     }
     void Tip(string msg){
 
-        icon.ShowBalloonTip(3300,"长截图 F8",msg,ToolTipIcon.Info);
+        icon.ShowBalloonTip(3300,"LongShot F8",msg,ToolTipIcon.Info);
     }
-    bool Bind(){return bound=Native.RegisterHotKey(Handle,1,0x4000,119);}
+    bool Bind(){
+        Keys k=Preferences.Current.Key;
+        return bound=Native.RegisterHotKey(Handle,1,Preferences.Mod(k),(int)(k&Keys.KeyCode));
+    }
+    string ApplyPreferences(Preferences next){
+        if(!Native.RegisterHotKey(Handle,1,Preferences.Mod(next.Key),(int)(next.Key&Keys.KeyCode)))
+            return next.English?"Shortcut in use. Try another.":"按键已被占用，请更换。";
+        try{next.Save(Preferences.FilePath);}
+        catch(Exception e){Native.UnregisterHotKey(Handle,1);return e.Message;}
+        Preferences.Current=next.Copy();bound=true;suspended=false;
+        return null;
+    }
+    void EditPreferences(){
+        if(active||picking||editing)return;
+        editing=true;
+        if(bound){Native.UnregisterHotKey(Handle,1);bound=false;}
+        try{
+            float zoom;
+            using(var g=Graphics.FromHwnd(IntPtr.Zero))zoom=g.DpiX/96f;
+            zoom=Math.Min(zoom,(Screen.PrimaryScreen.WorkingArea.Height-70)/468f);
+            using(var form=new SettingsWindow(Preferences.Current,ApplyPreferences,zoom))form.ShowDialog();
+        }finally{
+            editing=false;
+            if(!bound&&!suspended)suspended=!Bind();
+            UpdateMenu();
+        }
+    }
+    void UpdateMenu(){
+        icon.Text=suspended?T("长截图 · 双击托盘图标开始","LongShot F8 · Double-click to capture"):
+            "LongShot F8 · "+KeyName;
+        var old=icon.ContextMenuStrip;
+        var menu=new ContextMenuStrip();
+        menu.Items.Add(T("滚轮长截图","Manual capture")+"   "+KeyName,null,(s,e)=>Toggle());
+        menu.Items.Add(T("自动向下截取","Auto-scroll down"),null,(s,e)=>{if(!active&&!picking&&!editing)Start(false);});
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("设置 / Settings",null,(s,e)=>BeginInvoke(new Action(EditPreferences)));
+        var suspend=new ToolStripMenuItem((suspended?T("恢复热键","Resume hotkey"):T("暂停热键","Pause hotkey"))+"   "+KeyName);
+        suspend.Click+=(s,e)=>{
+            if(active||picking||editing)return;
+            if(suspended){suspended=!Bind();if(suspended){Tip(T("快捷键已被占用","Hotkey is busy"));return;}}
+            else{Native.UnregisterHotKey(Handle,1);bound=false;suspended=true;}
+            BeginInvoke(new Action(UpdateMenu));
+        };
+        menu.Items.Add(suspend);
+        menu.Items.Add(T("退出长截图","Quit LongShot F8"),null,(s,e)=>{End(false,"");Application.ExitThread();});
+        icon.ContextMenuStrip=menu;
+        if(old!=null)old.Dispose();
+    }
     public bool Init(){
         Text="LongShotController";suspended=!Bind();
         icon.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        icon.Text="长截图 F8 · 上下滚动 · F8 完成";
-        var menu=new ContextMenuStrip();
-        menu.Items.Add("滚轮长截图     F8",null,(s,e)=>Toggle());
-        menu.Items.Add("自动向下截取",null,(s,e)=>{if(!active&&!picking)Start(false);});
-        ToolStripMenuItem file=new ToolStripMenuItem("复制时另存 PNG 到图片目录"){Checked=File.Exists(AutoFile)};
-        file.Click+=(s,e)=>{
-            try{if(!file.Checked)File.WriteAllText(AutoFile,"yes");else File.Delete(AutoFile);file.Checked=File.Exists(AutoFile);}
-            catch(Exception ex){Tip(ex.Message);}
-        };menu.Items.Add(file);
-        menu.Items.Add(new ToolStripSeparator());
-        var suspend=new ToolStripMenuItem(suspended?"恢复 F8 热键":"暂停 F8 热键");
-        suspend.Click+=(s,e)=>{
-            if(active||picking)return;
-            if(suspended){suspended=!Bind();if(suspended){Tip("F8 正被占用");return;}}
-            else{Native.UnregisterHotKey(Handle,1);bound=false;suspended=true;}
-            suspend.Text=suspended?"恢复 F8 热键":"暂停 F8 热键";
-            icon.Text=suspended?"长截图 · F8 已暂停":"长截图 F8 · 上下滚动 · F8 完成";
-        };
-        menu.Items.Add(suspend);
-        menu.Items.Add("退出长截图",null,(s,e)=>{End(false,"");Application.ExitThread();});
-        icon.ContextMenuStrip=menu;icon.DoubleClick+=(s,e)=>Toggle();icon.Visible=true;
-        if(suspended){
-            icon.Text="长截图 · 双击托盘图标开始";
-            Tip("F8 已被占用。双击托盘图标开始，回车完成。");
-        }
-        tick.Tick+=(s,e)=>{try{Loop();}catch(Exception ex){End(false,"截取中断，"+ex.Message);}};
+        UpdateMenu();icon.DoubleClick+=(s,e)=>Toggle();icon.Visible=true;
+        if(suspended)Tip(T("热键已被占用，双击托盘图标开始，回车完成。","Hotkey is busy. Double-click the tray icon and finish with Enter."));
+        else if(!File.Exists(Preferences.FilePath))Tip(T("按 ","Press ")+KeyName+T(" 框选，右键托盘图标打开设置。"," to select. Right-click the tray icon for settings."));
+        tick.Tick+=(s,e)=>{try{Loop();}catch(Exception ex){End(false,T("截取中断，","Capture interrupted. ")+ex.Message);}};
         wheel=OnWheel;
         return true;
     }
@@ -104,7 +131,7 @@ class Shot:Form {
         var b=new Strip(new Rectangle(x,y,width,height));bars.Add(b);b.Show();
     }
 
-    void Toggle(){if(picking)return;if(active)Finish();else Start(true);}
+    void Toggle(){if(picking||editing)return;if(active)Finish();else Start(true);}
     void Start(bool single) {
         picking=true;
         try{
@@ -116,12 +143,12 @@ class Shot:Form {
             }
             anchor=new Point(rect.X+rect.Width/2,rect.Y+rect.Height/2);
             target=Native.WindowFromPoint(anchor);root=Native.Root(target);
-            if(root==IntPtr.Zero||root==Handle){Tip("请框选一个可滚动的窗口");return;}
+            if(root==IntPtr.Zero||root==Handle){Tip(T("请框选一个可滚动的窗口","Select a scrollable window."));return;}
             if(Native.GetForegroundWindow()!=root)Native.SetForegroundWindow(root);
             active=true;
             sw.Restart();
             if(!Native.RegisterHotKey(Handle,2,0x4000,27) || !Native.RegisterHotKey(Handle,3,0x4000,13)){
-                End(false,"Esc 或回车已被占用");return;
+                End(false,T("Esc 或回车已被占用","Esc or Enter is in use."));return;
             }
             space=Native.RegisterHotKey(Handle,4,0x4000,32);
             paused=false;manual=single;rapid=step=pending=finishing=blocked=recovering=atLimit=false;
@@ -190,7 +217,7 @@ class Shot:Form {
         if(up){
             if(blocked && paused && !pending){
                 recovering=true;undo=2;smallCount=3;
-                if(SendTicks(-1)){reason="正在回退一格…";Display();}
+                if(SendTicks(-1)){reason=T("正在回退一格…","Stepping back…");Display();}
             }else if(!paused)Pause(null);
             return;
         }
@@ -200,18 +227,18 @@ class Shot:Form {
     void Display(){
         if(!active||panel==null)return;
         bool warn=reason!=null;
-        string phase=finishing?"正在完成":warn?"已停下":paused?"已暂停":step?"截取一段":recovering?"校准位置":rapid?"快速截取":"自动截取";
-        string hint=reason??(paused?"继续自动滚动，或只截下一段":finishing?"正在拼接最后一段":recovering?"正在找回上一段":rapid?"上滚暂停，F8 完成":"下滚加速，上滚暂停");
+        string phase=finishing?T("正在完成","Finishing"):warn?T("已停下","Stopped"):paused?T("已暂停","Paused"):step?T("截取一段","One step"):recovering?T("校准位置","Aligning"):rapid?T("快速截取","Fast"):T("自动截取","Automatic");
+        string hint=reason??(paused?T("继续自动滚动，或只截下一段","Resume or take one step"):finishing?T("正在拼接最后一段","Finishing last frame"):recovering?T("正在找回上一段","Realigning"):rapid?T("上滚暂停，回车 完成","Scroll up to pause"):T("下滚加速，上滚暂停","Down faster · Up pauses"));
         if(manual&&!warn&&!paused&&!finishing){
-            phase=shots==0?"等待滚动":join.up?"向上加长":"向下加长";
-            hint=shots==0?"向上或向下翻 · F8 完成":(join.up?"继续上翻":"继续下滚")+" · F8 完成 · Esc 取消";
+            phase=shots==0?T("等待滚动","Ready"):join.up?T("向上加长","Upward"):T("向下加长","Downward");
+            hint=shots==0?T("向上或向下翻 · 回车 完成","Scroll up or down"):(join.up?T("继续上翻","Scroll up"):T("继续下滚","Scroll down"))+T(" · 回车 完成 · Esc 取消"," · Esc cancels");
         }
         if(manual && pump!=null && pump.pressure && !warn && !finishing && !paused){
-            phase="正在拼接";hint="请稍停一下，等待预览跟上";
+            phase=T("正在拼接","Stitching");hint=T("请稍停一下，等待预览跟上","Wait for preview");
         }
         panel.manual=manual;
         panel.phase=phase;panel.hint=hint;panel.paused=paused;panel.warning=warn;panel.fast=rapid;
-        panel.action=atLimit?"已达上限":manual?"下一段":null;
+        panel.action=atLimit?T("已达上限","Limit"):manual?T("下一段","Next"):null;
         panel.Grow(rect);
         panel.Invalidate();
         Color color=warn||paused?PanelShot.Gold:Color.FromArgb(0,177,139);
@@ -226,15 +253,28 @@ class Shot:Form {
     }
     long missAt;
     int idle;
-    internal static void Thin(Queue<Bitmap> frames){
-        int total=frames.Count;
+    // Backpressure should spend the available slots on frames that
+    // add coverage. Remove only the least changing neighbours first.
+    internal static void Reduce(Queue<Bitmap> frames,Queue<byte[]> stamps){
+        if(frames.Count!=stamps.Count||frames.Count<4)throw new ArgumentException("Frame queue mismatch");
+        var all=stamps.ToArray();
+        int total=all.Length;
+        int remove=1,min=int.MaxValue;
+        for(int i=1;i<total-1;i++){
+            int cost=0;
+            for(int x=0;x<all[i].Length;x++){
+                cost+=Math.Min(70,Math.Abs(all[i-1][x]-all[i+1][x]));
+            }
+            if(cost<min){min=cost;remove=i;}
+        }
         for(int i=0;i<total;i++){
-            var frame=frames.Dequeue();
-            if(i==0||i==total-1||i%2==0)frames.Enqueue(frame);
-            else frame.Dispose();
+            var frame=frames.Dequeue();var stamp=stamps.Dequeue();
+            if(i==remove)frame.Dispose();
+            else {frames.Enqueue(frame);stamps.Enqueue(stamp);}
         }
     }
     sealed class Pump:IDisposable {
+        readonly Queue<byte[]> stamps=new Queue<byte[]>();
         readonly Queue<Bitmap> frames=new Queue<Bitmap>();
         readonly System.Threading.Thread thread;
         readonly Rectangle rect;
@@ -250,7 +290,8 @@ class Shot:Form {
         public Bitmap Next(){
             lock(frames){
                 if(frames.Count<capacity/3)pressure=false;
-                return frames.Count==0?null:frames.Dequeue();
+                if(frames.Count==0)return null;
+                stamps.Dequeue();return frames.Dequeue();
             }
         }
         public bool Empty{get{lock(frames)return frames.Count==0;}}
@@ -261,7 +302,7 @@ class Shot:Form {
                 for(int y=0;y<rect.Height;y+=3){
                     byte* p=(byte*)data.Scan0+y*data.Stride;
                     for(int x=0;x<rect.Width;x+=7){
-                        byte val=p[x*4+1];if(Math.Abs(last[k]-val)>18)changes++;
+                        byte val=(byte)((p[x*4]+p[x*4+1]*2+p[x*4+2])>>2);if(Math.Abs(last[k]-val)>18)changes++;
                         last[k++]=val;
                     }
                 }
@@ -277,14 +318,16 @@ class Shot:Form {
                     long t=Stopwatch.GetTimestamp();
                     var b=Capture(rect);
                     if(Different(b,content)){
+                        var stamp=new byte[512];
+                        for(int i=0;i<stamp.Length;i++)stamp[i]=content[(int)((long)i*content.Length/stamp.Length)];
                         lock(frames){
                             // Keep the earliest pending overlap. If the consumer falls
                             // behind, thin the interior instead of losing the entire start.
                             if(frames.Count>=capacity) {
-                                Thin(frames);
+                                Reduce(frames,stamps);
                             }
                             pressure=frames.Count>=capacity*2/3;
-                            frames.Enqueue(b);
+                            stamps.Enqueue(stamp);frames.Enqueue(b);
                         }
                         same=0;
                     }else{b.Dispose();same++;}
@@ -303,7 +346,7 @@ class Shot:Form {
     Pump pump;
     long nextPaint;
     void Follow(){
-        if(pump==null||pump.failed){End(false,"采样中断，请重新框选");return;}
+        if(pump==null||pump.failed){End(false,T("采样中断，请重新框选","Capture failed. Select again."));return;}
         if(finishing&&Now>=stopAt)pump.Stop();
         long sliceStart=Now;
         for(int i=0;i<8 && (i==0||Now-sliceStart<25);i++){
@@ -313,17 +356,17 @@ class Shot:Form {
             if(!active)return;
         }
         if(missAt>=0 && Now-missAt>275 && !blocked){
-            blocked=true;reason=join.up?"请下滚一点找回重叠处":"请上滚一点找回重叠处";
+            blocked=true;reason=join.up?T("请下滚一点找回重叠处","Scroll down slightly"):T("请上滚一点找回重叠处","Scroll up slightly");
             Display();
         }
         if(nextPaint!=0&&Now>=nextPaint){Display();nextPaint=0;}
         if(finishing&&Now>=stopAt&&pump.Empty){
             if(missAt>=0 && !atLimit){
                 finishing=false;blocked=true;
-                Pause("未接上，继续找回或完成前段");
+                Pause(T("未接上，继续找回或完成前段","Gap. Resume or finish"));
                 return;
             }
-            End(true,atLimit?"已达上限":"");
+            End(true,atLimit?T("已达上限","Limit"):"");
         }
     }
     void ProcessFrame(Bitmap frame){
@@ -333,11 +376,11 @@ class Shot:Form {
             shots++;idle=0;missAt=-1;reason=null;blocked=false;
 
             if(nextPaint==0)nextPaint=Now+65;
-        }else if(d==-2){atLimit=true;Pause("已达单图上限，请按 F8");}
+        }else if(d==-2){atLimit=true;Pause(T("已达单图上限，请按 回车","Limit. Finish to save"));}
         else if(d<0){
             if(missAt<0)missAt=Now;
             if(Now-missAt>270 && !blocked){
-                blocked=true;reason=join.up?"请下滚一点找回重叠处":"请上滚一点找回重叠处";
+                blocked=true;reason=join.up?T("请下滚一点找回重叠处","Scroll down slightly"):T("请上滚一点找回重叠处","Scroll up slightly");
                 Display();
             }
         }else{
@@ -347,27 +390,27 @@ class Shot:Form {
     }
     void Loop() {
         if(!active||Now<readyAt)return;
-        if(!SameWindow()){End(false,"窗口已切换，截图已取消");return;}
+        if(!SameWindow()){End(false,T("窗口已切换，截图已取消","Window changed. Canceled."));return;}
         if(join.last==null) {
             Native.DwmFlush();int n=join.Push(Capture(rect));
-            if(n<0){End(false,"选区太大");return;}
+            if(n<0){End(false,T("选区太大","Selection too large"));return;}
             if(manual){nextPaint=0;pump=new Pump(rect,root);}
             nextAt=Now+10;Display();
             if(finishing&&!manual)End(true,"");
             return;
         }
         if(manual){Follow();return;}
-        if(finishing && (!pending||Now>=stopAt)){End(true,pending?"尾段尚未稳定，已保留上段":"");return;}
+        if(finishing && (!pending||Now>=stopAt)){End(true,pending?T("尾段尚未稳定，已保留上段","Saved through last stable frame"):"");return;}
         if(pending){Observe();return;}
         if(paused||Now<nextAt)return;
 
-        if(!manual && Now-runStart>60000){Pause("已截取 60 秒，可继续或完成");return;}
+        if(!manual && Now-runStart>60000){Pause(T("已截取 60 秒，可继续或完成","60 s pause. Resume or finish"));return;}
         if(Native.Down(17)||Native.Down(16)||Native.Down(18)||Native.Down(1)||Native.Down(2))return;
         int ticks;
         if(perTick<=0)ticks=rect.Height<540?1:2;
         else ticks=Math.Max(1,Math.Min(10,(int)Math.Round(rect.Height*(rapid?0.62:0.48)/perTick)));
         if(stalls>0||smallCount>0)ticks=1;
-        if(!SendTicks(ticks))Pause("无法滚动，请检查选区");
+        if(!SendTicks(ticks))Pause(T("无法滚动，请检查选区","Check scroll area"));
     }
     bool SendTicks(int ticks) {
         if(!SameWindow())return false;
@@ -396,7 +439,7 @@ class Shot:Form {
         int d=join.Push(b,rows,expected);
 
         if(d==-2){
-            atLimit=true;pending=false;Pause("达到图像上限，请完成当前段");return;
+            atLimit=true;pending=false;Pause(T("达到图像上限，请完成当前段","Image limit. Finish to save"));return;
         }
         if(d<0 && age<405)return;
         pending=false;prior=null;
@@ -407,8 +450,8 @@ class Shot:Form {
                 if(SendTicks(-back))return;
             }
             blocked=true;
-            if(finishing){End(true,"末段未接上，已保留前段");return;}
-            Pause("未接上，可上滚回退后重试");return;
+            if(finishing){End(true,T("末段未接上，已保留前段","Saved through last match"));return;}
+            Pause(T("未接上，可上滚回退后重试","Scroll up to realign"));return;
         }
         if(d>0) {
             if(!recovering&&lastTicks>0&&d>=8){
@@ -427,7 +470,7 @@ class Shot:Form {
         if(recovering){
             recovering=false;smallCount=3;
             if(undo>=2 && lastTicks<0){
-                blocked=false;undo=0;Pause("已回到上一段，可继续");return;
+                blocked=false;undo=0;Pause(T("已回到上一段，可继续","Aligned. Resume now"));return;
             }
             if(undo>=2){blocked=false;undo=0;}
             nextAt=Now+100;Display();return;
@@ -437,7 +480,7 @@ class Shot:Form {
         if(shots==0) {
             if(tries++==0 && target!=root){target=root;nextAt=Now+55;return;}
             if(stalls<3){nextAt=Now+110;return;}
-            Pause("未滚动，检查选区或点完成");return;
+            Pause(T("未滚动，检查选区或点完成","No movement. Check area"));return;
         }
         if(stalls<2){nextAt=Now+110;return;}
         End(true,"");
@@ -446,7 +489,7 @@ class Shot:Form {
         if(finishing)return;
 
         if(manual && !paused && !atLimit){finishing=true;stopAt=Now+310;Display();return;}
-        if(atLimit||blocked){End(true,atLimit?"已达上限，仅复制当前段":"未接上的末段未包含");return;}
+        if(atLimit||blocked){End(true,atLimit?T("已达上限，仅复制当前段","Image limit. Saved current section"):T("未接上的末段未包含","Unmatched tail excluded"));return;}
         if(join.last!=null && !pending){End(true,"");return;}
         finishing=true;stopAt=Now+620;Display();
     }
@@ -464,14 +507,14 @@ class Shot:Form {
             if(save&&join.last!=null) {
                 int rows=limit>0?Math.Min(limit,join.height):join.height;
                 if(rows>60000 || (long)rows*rect.Width>56000000){
-                    string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),"长截图");
+                    string folder=Pictures;
 
                     Directory.CreateDirectory(folder);
-                    string path=Path.Combine(folder,"长截图-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".png");
+                    string path=Path.Combine(folder,"LongShot-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".png");
                     join.SaveTall(path,limit);
                     bool fileCopied=false;
                     try{var list=new System.Collections.Specialized.StringCollection();list.Add(path);Clipboard.SetFileDropList(list);fileCopied=true;}catch{}
-                    Tip((fileCopied?"已复制超长 PNG 文件":"超长图已保存")+"\n"+path+"\n"+message);return;
+                    Tip((fileCopied?T("已复制超长 PNG 文件","Tall PNG file copied"):T("超长图已保存","Tall PNG saved"))+"\n"+path+"\n"+message);return;
                 }
                 using(Bitmap image=join.Result(limit)){
                     join.Dispose();
@@ -479,16 +522,16 @@ class Shot:Form {
                     bool copied=false;
                     try{Clipboard.SetDataObject(image,true,8,65);copied=true;}catch(ExternalException){}
                     string output="";
-                    if(!copied||File.Exists(AutoFile)){
+                    if(!copied||Preferences.Current.Png){
                         try{
-                            string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),"长截图");
+                            string folder=Pictures;
                             Directory.CreateDirectory(folder);
-                            var path=Path.Combine(folder,"长截图-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".png");
+                            var path=Path.Combine(folder,"LongShot-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".png");
                             image.Save(path,ImageFormat.Png);
-                            output="已保存到 "+path;
-                        }catch(Exception ex){output="保存失败，"+ex.Message;}
+                            output=T("已保存到 ","Saved to ")+path;
+                        }catch(Exception ex){output=T("保存失败，","Save failed. ")+ex.Message;}
                     }
-                    Tip((copied?"已复制 "+summary+"，Ctrl+V 粘贴":"剪贴板忙")+(message==""?"":"\n"+message)+(output==""?"":"\n"+output));
+                    Tip((copied?T("已复制 ","Copied ")+summary+T("，Ctrl+V 粘贴"," · Paste with Ctrl+V"):T("剪贴板忙","Clipboard busy"))+(message==""?"":"\n"+message)+(output==""?"":"\n"+output));
                 }
             }else if(message!="")Tip(message);
         }catch(Exception ex){Tip(ex.Message);}finally{join.Dispose();}
@@ -515,11 +558,13 @@ class Shot:Form {
         if(!Native.SetProcessDpiAwarenessContext((IntPtr)(-4)))Native.SetProcessDPIAware();
         Application.EnableVisualStyles();
 
+        Preferences.Current=Preferences.Load(Preferences.FilePath);
         bool first;
         using(var m=new System.Threading.Mutex(true,@"Local\LongShotF8_v1",out first)){
-            if(!first){MessageBox.Show("长截图已经在运行。请按 F8，或双击托盘图标。","LongShot F8");return 0;}
+            if(!first){MessageBox.Show(T("长截图已经在运行。请双击托盘图标。","Already running. Double-click the tray icon."),"LongShot F8");return 0;}
             using(var app=new Shot()){
                 if(!app.Init())return 2;
+                if(args.Length==1 && args[0]=="--settings")app.BeginInvoke(new Action(app.EditPreferences));
                 Application.Run();
             }
         }

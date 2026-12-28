@@ -16,3 +16,10 @@ Thumbs.db
 *.pdf
 *.gif
 !docs/demo.gif
+!Logo.png
+!Demo.gif
+!Settings-zh.png
+!Settings-en.png
+*.msi
+*.wixobj
+*.wixpdb

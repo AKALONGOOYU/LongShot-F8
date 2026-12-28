@@ -140,14 +140,25 @@ sealed class Rows {
             if(silhouette[y]==b.silhouette[y])same++;
         }
         if(n>=12 && same*100>n*93)return 0;
+        // A moving caret or a spinner inside a stationary conversation
+        // can generate exact matches. Measure activity across the viewport
+        // before allowing the fast voting path to extend the output.
         int low=h,high=0;
         for(int y=0;y<h;y++){
             int count=0;
             for(int i=y*w;i<(y+1)*w;i++)if(Math.Abs(l[i]-b.l[i])>35)count++;
             if(count>=2){low=Math.Min(low,y);high=y;}
         }
+        if(high-low<Math.Max(12,h/6) && n>h/4 && same*100>=n*65)return 0;
         int voted=Vote(b,out seam);
-        if(voted!=0)return voted;
+        if(voted!=0){
+            // A strong vote still needs to agree with the common area.
+            // Tiny overlaps may contain a repeated avatar or toolbar.
+            int gap=Math.Abs(voted);
+            if(gap<h*3/5)return voted;
+            double support=voted>0?Support(b,gap,0,0):b.Support(this,gap,0,0);
+            if(support>=0.36)return voted;
+        }
         if(high-low<h/4)return 0;
         int top=Fixed(b,false),bot=Fixed(b,true);
         int d=TextMotion(b,0,top,bot,out seam);

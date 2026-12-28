@@ -55,17 +55,57 @@ class Regression {
         // Exercise the same overload policy as the live capture thread.
         var q=new System.Collections.Generic.Queue<Bitmap>();
         try{
-            for(int i=1;i<=8;i++)q.Enqueue(new Bitmap(i,1));
-            Shot.Thin(q);
-            foreach(int w in new[]{1,3,5,7,8})using(var b=q.Dequeue())
+            var stamps=new System.Collections.Generic.Queue<byte[]>();
+            foreach(byte n in new byte[]{0,55,56,57,125,180,225,245}){
+                q.Enqueue(new Bitmap(q.Count+1,1));stamps.Enqueue(new byte[]{n});
+            }
+            Shot.Reduce(q,stamps);
+            if(stamps.Count!=7)throw new Exception("Stamp mismatch");
+            foreach(int w in new[]{1,2,4,5,6,7,8})using(var b=q.Dequeue())
                 if(b.Width!=w)throw new Exception("Queue lost an endpoint");
             if(q.Count!=0)throw new Exception("Unexpected queue length");
             Console.WriteLine("PASS backlog preserves both endpoints");
         }finally{while(q.Count>0)q.Dequeue().Dispose();}
     }
+    static void OptionsTest(){
+        var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".ini");
+        try{
+            var options=new Preferences{English=true,Png=true,Key=Keys.Alt|Keys.Control|Keys.S};
+            options.Save(path);
+            var p=Preferences.Load(path);
+            if(!p.English||!p.Png||Preferences.Format(p.Key)!="Ctrl+Alt+S"||Preferences.Mod(p.Key)!=0x4003)
+                throw new Exception("Settings roundtrip");
+            p.Key=Keys.F8;p.Save(path);
+            if(Preferences.Load(path).Key!=Keys.F8)throw new Exception("Settings update");
+            foreach(Keys invalid in new[]{Keys.Enter,Keys.Escape,Keys.Space,Keys.S,Keys.Alt|Keys.F4,Keys.F12})
+                if(Preferences.Valid(invalid))throw new Exception("Invalid key accepted");
+            File.WriteAllText(path,"key=0");
+            if(Preferences.Load(path).Key!=Keys.F8)throw new Exception("Invalid key recovery");
+            Console.WriteLine("PASS language, settings, invalid key recovery and modifiers");
+        }finally{if(File.Exists(path))File.Delete(path);}
+    }
+    static void DynamicTest(){
+        using(var page=new Bitmap(720,1600,PixelFormat.Format32bppRgb))
+        using(var g=Graphics.FromImage(page))
+        using(var join=new Joiner()){
+            g.Clear(Color.White);join.allowUp=true;
+            for(int i=0;i<64;i++)g.DrawString("Message "+i+"  "+(i*25791),SystemFonts.DefaultFont,Brushes.Black,14,i*25);
+            var box=new Rectangle(0,0,720,500);
+            join.Push(page.Clone(box,PixelFormat.Format32bppRgb));
+            var pulse=page.Clone(box,PixelFormat.Format32bppRgb);
+            using(var d=Graphics.FromImage(pulse))d.FillEllipse(Brushes.Teal,280,140,24,24);
+            if(join.Push(pulse)!=0)throw new Exception("False movement on a spinner");
+            foreach(int y in new[]{76,282,582,899,1070}){
+                box.Y=y;join.Push(page.Clone(box,PixelFormat.Format32bppRgb));
+                if(join.height!=y+500)throw new Exception("Fast scroll at "+y);
+            }
+            using(var result=join.Result())Verify(page,result,0,1570);
+            Console.WriteLine("PASS stationary overlay and variable scroll");
+        }
+    }
     [STAThread]public static int Main(string[] args){
         try {
-            QueueTest();Chat(false);Chat(true);
+            QueueTest();OptionsTest();DynamicTest();Chat(false);Chat(true);
             if(Checks.Main()!=0)return 1;
             if(args.Length>0 && args[0]=="--desktop"){
                 Native.SetProcessDpiAwarenessContext((IntPtr)(-4));

@@ -14,7 +14,7 @@ class Picker:Form {
  public Rectangle area;
  public Picker(){
   FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
-  Bounds=SystemInformation.VirtualScreen;Text="长截图 · 框选滚动区域";ShowInTaskbar=true;TopMost=true;
+  Bounds=SystemInformation.VirtualScreen;Text=Preferences.L("长截图 · 框选滚动区域","LongShot F8 · Select a scroll area");ShowInTaskbar=true;TopMost=true;
   DoubleBuffered=true;Cursor=Cursors.Cross;KeyPreview=true;
   BackgroundImage=Shot.Capture(Bounds);
  }
@@ -24,8 +24,8 @@ class Picker:Form {
    e.Graphics.DrawImage(BackgroundImage,area,area,GraphicsUnit.Pixel);
    e.Graphics.DrawRectangle(Pens.Aquamarine,area);
   }
-  string msg=dragging?area.Width+" × "+area.Height+"   上翻或下滚加长   ·   F8 完成   ·   Esc 取消": "框选滚动正文，避开固定栏   ·   向上或向下滚动，F8 完成   ·   Esc 取消";
-  if(!dragging && tooSmall)msg="请重新框选，宽至少 80 像素，高至少 120 像素";
+  string msg=(dragging?area.Width+" × "+area.Height+"   ":"")+Preferences.L("框选滚动正文   ·   ","Select scrolling content   ·   ")+Preferences.Shortcut+Preferences.L(" 完成   ·   Esc 取消"," finish   ·   Esc cancel");
+  if(!dragging && tooSmall)msg=Preferences.L("请重新框选，宽至少 80 像素，高至少 120 像素","Select an area at least 80 × 120 pixels");
   Point pt=PointToClient(Cursor.Position);
   Rectangle screen=RectangleToClient(Screen.FromPoint(Cursor.Position).Bounds);
   using(Font font=new Font("Microsoft YaHei UI",12)){
@@ -54,7 +54,7 @@ class Strip:Form {
 sealed class PanelShot:Form {
     public static readonly Color Mint=Color.FromArgb(55,226,179),Gold=Color.FromArgb(255,193,92),Night=Color.FromArgb(21,29,43);
     public Action<int> Command;
-    public string phase="准备截取",hint="滚轮向下加速，向上暂停";
+    public string phase=Preferences.L("准备截取","Ready"),hint=Preferences.L("滚轮向下加速，向上暂停","Down faster · Up pauses");
     public bool paused,warning,fast;
     public string action;
     readonly Joiner join;
@@ -79,7 +79,7 @@ sealed class PanelShot:Form {
     public PanelShot(Joiner j){
         join=j;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
         StartPosition=FormStartPosition.Manual;TopMost=true;BackColor=Night;
-        Text="长截图 · 进度";DoubleBuffered=true;AutoScaleMode=AutoScaleMode.None;
+        Text=Preferences.L("长截图 · 进度","LongShot F8 · Preview");DoubleBuffered=true;AutoScaleMode=AutoScaleMode.None;
     }
     public bool Place(Rectangle r) {
         var s=Screen.FromRectangle(r).Bounds;
@@ -157,7 +157,7 @@ sealed class PanelShot:Form {
         Color button=Color.FromArgb(49,62,81);
         if(side){
             using(var br=new SolidBrush(accent))g.FillEllipse(br,15,20,8,8);
-            Label(g,endAt>0?"已选终点":phase,headline,new Rectangle(31,5,103,38),accent,true);
+            Label(g,endAt>0?Preferences.L("已选终点","Trimmed"):phase,headline,new Rectangle(31,5,103,38),accent,true);
             Label(g,size,small,new Rectangle(132,5,74,38),Color.Gainsboro,true);
             using(var br=new SolidBrush(Color.FromArgb(9,16,26)))g.FillRectangle(br,photo);
             if(join.last!=null){
@@ -181,14 +181,14 @@ sealed class PanelShot:Form {
                     using(Brush knob=new SolidBrush(Gold))g.FillEllipse(knob,photo.Right-13,y-6,12,12);
                 }
             }
-            Label(g,endAt>0?(join.up?"仅保留黄线下方的内容":"仅保留黄线上方的内容"):paused&&!warning?"拖动预览中的黄线选择终点":hint,small,status,warning?Gold:Color.FromArgb(196,211,225),false);
+            Label(g,endAt>0?(join.up?Preferences.L("仅保留黄线下方的内容","Keep below the line"):Preferences.L("仅保留黄线上方的内容","Keep above the line")):paused&&!warning?Preferences.L("拖动预览中的黄线选择终点","Drag yellow line to trim"):hint,small,status,warning?Gold:Color.FromArgb(196,211,225),false);
         } else {
             Label(g,phase+"   "+size,headline,new Rectangle(15,0,status.Width,31),accent,true);
             Label(g,hint,small,new Rectangle(15,26,status.Width,24),Color.Gainsboro,true);
         }
-        Button(g,1,hold,paused?"继续":"暂停",button,Color.White);
-        Button(g,2,add,endAt>0?"恢复全长":action??(paused?"下一段":fast?"恢复常速":"加速"),button,Color.White);
-        Button(g,0,stop,"完成  F8",Mint,Night);
+        Button(g,1,hold,paused?Preferences.L("继续","Resume"):Preferences.L("暂停","Pause"),button,Color.White);
+        Button(g,2,add,endAt>0?Preferences.L("恢复全长","Restore"):action??(paused?Preferences.L("下一段","Next"):fast?Preferences.L("恢复常速","Normal"):Preferences.L("加速","Faster")),button,Color.White);
+        Button(g,0,stop,Preferences.L("完成","Done")+((side||Preferences.Shortcut.Length<5)?"  "+Preferences.Shortcut:""),Mint,Night);
         Button(g,3,close,"✕",Night,Color.LightGray);
     }
     protected override void Dispose(bool disposing){if(disposing){headline.Dispose();small.Dispose();text.Dispose();}base.Dispose(disposing);}

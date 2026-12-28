@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Language="1033" Name="LongShot F8" Manufacturer="AKALONGOOYU"
+           Version="$(var.MsiVersion)" UpgradeCode="B5C5CDF3-FCE0-4C89-AEEB-707DD0BD47E6">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
+    <MediaTemplate EmbedCab="yes"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of LongShot F8 is installed."/>
+    <Icon Id="LongShot.ico" SourceFile="Scroll.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="LongShot.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/AKALONGOOYU/LongShot-F8"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+          <Directory Id="INSTALLDIR" Name="LongShot F8">
+            <Component Id="App" Guid="65D11E07-8A0F-44A8-A43D-F40C7CBCE294" Win64="yes">
+              <File Id="AppExe" Source="bin\LongShot.exe"/>
+              <File Id="License" Name="LICENSE.txt" Source="LICENSE"/>
+              <RegistryValue Root="HKCU" Key="Software\AKALONGOOYU\LongShotF8" Name="Path" Value="[INSTALLDIR]" Type="string" KeyPath="yes"/>
+              <RemoveFolder Id="RemoveApp" On="uninstall"/>
+            </Component>
+          </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="Shortcuts" Guid="D2CB1D2C-8D75-496F-B9A5-C8671DF6F542" Win64="yes">
+          <Shortcut Id="StartMenu" Name="LongShot F8" Target="[INSTALLDIR]LongShot.exe" WorkingDirectory="INSTALLDIR" Icon="LongShot.ico"/>
+          <RegistryValue Root="HKCU" Key="Software\AKALONGOOYU\LongShotF8" Name="Shortcut" Value="1" Type="integer" KeyPath="yes"/>
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="Application" Title="LongShot F8" Level="1">
+      <ComponentRef Id="App"/>
+      <ComponentRef Id="Shortcuts"/>
+    </Feature>
+  </Product>
+</Wix>
