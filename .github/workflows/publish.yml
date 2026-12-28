@@ -1,0 +1,58 @@
+name: Prepare beta release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: longshot-beta
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test and verify both packages
+        shell: pwsh
+        run: |
+          ./Package.ps1
+          Copy-Item ReleaseNotes.md dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-beta
+          path: dist/
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify digests and prepare a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name verified-beta
+          sha256sum --check SHA256SUMS.txt
+          msi=(LongShot-F8-v*-win-x64-setup.msi)
+          test "${#msi[@]}" -eq 1
+          tag=${msi[0]#LongShot-F8-}
+          tag=${tag%-win-x64-setup.msi}
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          zip="LongShot-F8-$tag-win-x64-portable.zip"
+          test -f "$zip"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 1; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease \
+            --title "LongShot F8 $tag · Windows x64" --notes-file ReleaseNotes.md \
+            "${msi[0]}" "$zip" SHA256SUMS.txt
